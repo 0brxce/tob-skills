@@ -37,7 +37,7 @@ delegating a lookup you could do directly costs a round trip and buys nothing.
 
 ### Codex Compatibility
 
-This repository uses Claude plugin marketplace metadata as the canonical source for both Claude Code and Codex. Codex supports `.claude-plugin/marketplace.json` and `plugins/<name>/.claude-plugin/plugin.json` directly, so do not add duplicate Codex-only sidecar metadata.
+This repository uses Claude plugin marketplace metadata as the canonical source for Claude Code, Codex, and ChatGPT workspace imports. Codex supports `.claude-plugin/marketplace.json` and `plugins/<name>/.claude-plugin/plugin.json` directly, so do not add duplicate Codex-only sidecar metadata.
 
 Rules:
 
@@ -45,6 +45,14 @@ Rules:
   `plugins/<name>/.codex-plugin/`. The validator enforces this — sidecars drift out of
   sync with the canonical metadata, which is why the last set was removed in #173.
 - Keep plugin components at the plugin root using Codex-compatible default paths: `skills/`, `hooks/hooks.json`, `.mcp.json`, and `.app.json`.
+- Skill interfaces in `skills/<skill>/agents/openai.yaml` use snake_case: when that optional file
+  exists, `interface.display_name` and `interface.short_description` must both be
+  non-empty strings. OpenAI documents these requirements and their error messages in
+  [Skill agent metadata errors](https://developers.openai.com/plugins/deploy/submission-errors#skill-agent-metadata-errors).
+  An icon-only file fails these requirements.
+  `validate_skill_interfaces.py` checks these files in `make check`, pre-commit, and
+  the Python tests job in `lint.yml`, which already installs PyYAML.
+- Omit unknown optional author contacts instead of setting `email` or `url` to `""`.
 - If a plugin needs MCP configuration, put it in `.mcp.json` at the plugin root rather than embedding an object in `.claude-plugin/plugin.json`.
 - Both loadability checks run in CI, not in `make check` — they need the Claude Code
   and Codex CLIs installed, which is not a reasonable local prerequisite. Run them by
@@ -227,21 +235,28 @@ See [API.md](references/API.md) for complete method documentation.
 make check
 ```
 
-That runs the validator self-test, ruff, shellcheck, shfmt, bats, the plugin
-Python suites, and the plugin validator.
+That runs the plugin metadata and skill interface validator self-tests, the
+eval-harness self-tests, ruff, shellcheck, shfmt, bats, the plugin Python suites,
+the plugin `*.test.mjs` suites, and both validators.
 
-It is most of CI, not all of it. Three things run only in CI, so a green `make check`
+It needs `uv`, `shellcheck`, `shfmt`, `bats`, and `node` on PATH. `node` is the newest
+of those and the one most likely to be missing — without it `make check` stops at
+`js-tests` with a bare `node: command not found`.
+
+It is most of CI, not all of it. Additional checks run in CI, so a green `make check`
 is strong evidence and not a guarantee:
 
 - **the two loadability checks**, which need the Claude Code and Codex CLIs installed
+- **review-walkthrough's browser checks**, which need Chrome or Chromium. Run
+  `node plugins/review-walkthrough/tests/browser-check.mjs /path/to/chromium` locally.
 - **the rest of pre-commit** — actionlint, zizmor, check-yaml/json/toml,
   detect-private-key, end-of-file-fixer, trailing-whitespace. Run `prek run -a` (or
   `pre-commit run -a`) to cover those locally.
 - **the version-increment check**, which needs a base ref to diff against and so has
   no meaning outside a PR.
-- **`make shell-suites`**, which is a target but not part of `check`: it fails on any
-  machine with the `modern-python` plugin installed, because its shim intercepts the
-  `python3 -` that zeroize-audit's suite uses (#207).
+- **`make shell-suites`**, a target but not part of `check` — slow, not broken. It passes
+  with modern-python ≥ 1.6.0 installed; the 1.5.3 shim still refuses the `python3 -` that
+  zeroize-audit's suite uses.
 
 Both scan every plugin; the validator is not scoped down in CI. Only the
 version-increment check is limited to the plugins a branch touched, and it is the one
@@ -255,19 +270,46 @@ zero-reference guard only arms on a full scan.
 Each of these fails the build. There is no value in checking any of it by hand:
 
 - `plugin.json` exists, parses, and has `name`, `description`, and a semver `version`
+- `plugin.json`'s `name` equals the plugin's directory name
 - Plugin directory name is kebab-case and ≤64 characters
 - Plugin has a `README.md` (exact case — `Readme.md` passes on macOS and fails on CI)
 - Registered in `.claude-plugin/marketplace.json`, the root `README.md`, and `CODEOWNERS`
+- The marketplace entry's `source` is exactly `./plugins/<name>` and its `description`
+  matches `plugin.json`
 - `version` matches between `plugin.json` and `marketplace.json`, **and** increases when
   you change a plugin — clients only pull an update when the number goes up, so a fix
   shipped without a bump reaches nobody. Apply the `no-version-bump` label for
   typo-only changes and CI skips the check.
-- `SKILL.md` frontmatter parses and has `name` and `description`
+- `SKILL.md` has frontmatter, and no top-level value is an unquoted YAML scalar
+  containing `: ` or ` #`. Either one makes the whole block unparseable, and the
+  loader then drops *every* field and loads the skill with empty metadata — so a
+  skill whose `description:` line reads perfectly well ships with no description
+  and never triggers. Quote any description containing a colon.
 - Agent files use `tools:`; skills and commands use `allowed-tools:`
 - `subagent_type` values are namespaced `<plugin>:<agent>` — a bare name is
-  unregistered and the dispatch fails at runtime
-- No hardcoded `/Users/…` or `/home/…` paths
+  unregistered and the dispatch fails at runtime, whether it names this plugin's own
+  agent, another plugin's, or nothing at all
+- A plugin's `README.md` names every skill, agent, command, and dynamic workflow it
+  ships. A reader cannot invoke what is not written down, and the gap is worst where
+  it is least guessable — a skill whose name is not the plugin name, or a workflow,
+  which ships under its `meta.name` rather than its filename. Commands and workflows
+  must appear in the `/<plugin>:<name>` form, since that is the only string a user can
+  type; agents must appear as an identifier (backticked, an `agents/<name>` path, or
+  namespaced), because a bare word in a sentence is not a dispatchable name; skills
+  need only a delimited mention.
+- No hardcoded `/Users/…` or `/home/…` paths, in any `.md`, `.py`, `.json`, `.sh`,
+  `.bats`, `.yml` or `.toml` file under `plugins/`. `*-shim.bats` is exempt because
+  those fixtures need literal paths, and `/path/to` and `/home/vscode` are treated as
+  placeholders rather than somebody's home directory.
+- No documented command uses a form the `modern-python` shims refuse: `python <script>`,
+  `pip install`, `python -m pip`, or `uv pip install` without `--project`/`--directory`/
+  `--target`/`-t`. Use `uv run --no-project <script>`, `uv run --with <pkg>`, `uv add`, or
+  `uv tool install`. Exempt: prose forbidding the command, `dockerfile` fences,
+  `plugins/modern-python/` itself, `.md`/`.py` under a `tests`/`evals*` directory (quoted
+  expectations), and code blocks carrying `allow-legacy-python: <reason>` — the reason is
+  required.
 - No `.codex/`, `.opencode/`, `.agents/`, or `plugins/*/.codex-plugin/` sidecars
+- A committed `uv.lock` for every uv directory listed in `.github/dependabot.yml`
 - Both loadability checks pass under the real Claude Code and Codex CLIs
 
 Two more are reported as **warnings**, so they will not stop a merge and do still

@@ -1,26 +1,22 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
-
-[options]
-exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
-exclude-newer-span = "P1W"
 
 [[package]]
 name = "yara-x"
-version = "1.19.0"
+version = "1.22.0"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/97/ff/aaf61b589abdd40f877c4070788c914b0fc02e3e5e82cc55f01451c807ff/yara_x-1.19.0-cp38-abi3-macosx_14_0_arm64.whl", hash = "sha256:6b62018986ae575406680fa876006ee6fcfaff730052106dc3e88ddcac9bf088", size = 8436579, upload-time = "2026-06-24T12:21:48.478Z" },
-    { url = "https://files.pythonhosted.org/packages/68/76/45f471b4ebb6ffb0d01558955233bbfa956e96f368f0b793d9a78e875308/yara_x-1.19.0-cp38-abi3-macosx_14_0_x86_64.whl", hash = "sha256:f38e19b0bd3f6af8366ac789778d0c39e359a897473b86c3ff6f9b0c255e631e", size = 9167113, upload-time = "2026-06-24T12:21:50.935Z" },
-    { url = "https://files.pythonhosted.org/packages/fa/42/d341e3879493ea35dba7d79742eda35372ad5bfa2e2a514badecad68979e/yara_x-1.19.0-cp38-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:b1c8b2e41bb06932db66cd9a73dc5ae41086861a89287d45878880596c335d2b", size = 9318362, upload-time = "2026-06-24T12:21:53.182Z" },
-    { url = "https://files.pythonhosted.org/packages/b0/b2/4f91d617491489921ed4a73a0fe1e85b5009ead452b25c3ad4e557fc665c/yara_x-1.19.0-cp38-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:9fe18e0da101608a31249852f451235f2443eed5406bfe0cbf910a207114cfba", size = 9706350, upload-time = "2026-06-24T12:21:55.513Z" },
-    { url = "https://files.pythonhosted.org/packages/63/ca/2ef773b3b58bba9ff8fa2105f88e10e11af711fbb918ca6cc87fb3d9494c/yara_x-1.19.0-cp38-abi3-win_amd64.whl", hash = "sha256:ab13d236f24e906cb3ec386b5e85d4e4bd5783f30656ee4c4dc090599b69661d", size = 8181257, upload-time = "2026-06-24T12:21:57.747Z" },
-    { url = "https://files.pythonhosted.org/packages/89/8c/52283bc229d70bc65a0527e293d948efe3eb9c3d3679e577e12eeac1c5bf/yara_x-1.19.0-pp311-pypy311_pp73-macosx_14_0_arm64.whl", hash = "sha256:a5eb570baa7093eb7fd81b6f5592c6622e09cbc85ef09ab00f3794cffbc5c91c", size = 8428942, upload-time = "2026-06-24T12:21:59.616Z" },
-    { url = "https://files.pythonhosted.org/packages/d4/d6/7d2ca561727a4c9a9aa6c565b13c2b8ca92622372a9e498fc32232ec6f1a/yara_x-1.19.0-pp311-pypy311_pp73-macosx_14_0_x86_64.whl", hash = "sha256:84ebae8afa82b0b41ae6f4947859a03f491e23da1013f4e0892905fd6f523998", size = 9148446, upload-time = "2026-06-24T12:22:02.239Z" },
-    { url = "https://files.pythonhosted.org/packages/91/fa/4ef802667ee5a81ae8ae02fb12749eea67933f4764b8828c9f3f3a157eb7/yara_x-1.19.0-pp311-pypy311_pp73-manylinux_2_28_aarch64.whl", hash = "sha256:3844a0592952420c7a3ee0bbdef45fe0666a12c1e0292697b5697407814147ec", size = 9313367, upload-time = "2026-06-24T12:22:04.9Z" },
-    { url = "https://files.pythonhosted.org/packages/28/2d/9c864c03d46ad5f4c4451875054571f5c4b4dd55ee9a5d5ab8a67a0206ea/yara_x-1.19.0-pp311-pypy311_pp73-manylinux_2_28_x86_64.whl", hash = "sha256:f9ea9e8e74cad2234c844d89b677a74e97d0858c05753e286b594aa6a6fa2b23", size = 9702749, upload-time = "2026-06-24T12:22:07.623Z" },
-    { url = "https://files.pythonhosted.org/packages/e3/a4/3519577f103bce22770f3776faffba683d71e476ece85b4f8c8ca433136b/yara_x-1.19.0-pp311-pypy311_pp73-win_amd64.whl", hash = "sha256:146a70593b44b79d71772a8b60ee992e2b02d24ebdd3788889a5559b44812754", size = 8181105, upload-time = "2026-06-24T12:22:10.008Z" },
+    { url = "https://files.pythonhosted.org/packages/0f/bb/22b5cb8b57d60a258196ff46392be59f9261c7dd33a237960059de5c9d55/yara_x-1.22.0-cp39-abi3-macosx_14_0_arm64.whl", hash = "sha256:eb6d4812e73614643f3c10a2592692b544ca7db43eacb2c8c649a1c9658382c3", size = 8561901, upload-time = "2026-10-20T12:01:15.975Z" },
+    { url = "https://files.pythonhosted.org/packages/69/19/0365004e652a44dfccaa2fc73916b6c8e5ac0e64bbae1c0dfc301c5bdd63/yara_x-1.22.0-cp39-abi3-macosx_14_0_x86_64.whl", hash = "sha256:1472591e7ec4a07be0e63383235fc2e8908b6d7d510b98d210068ffde30bbe10", size = 9335193, upload-time = "2026-10-20T12:01:18.668Z" },
+    { url = "https://files.pythonhosted.org/packages/bb/71/bfc58b9d8afbc2e25a1fd0ce72a69c48fc9cb554238cde33c89787d84ff2/yara_x-1.22.0-cp39-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:066e86533b7143ee96bb80e36b683eb25dad8bc4c064603802d3a8cbbd97f03e", size = 9956892, upload-time = "2026-10-20T12:01:21.231Z" },
+    { url = "https://files.pythonhosted.org/packages/3b/ee/f8beabcc6ca804749c5dd91b943a81d75314ebb12ef471ad3eff7631c5f6/yara_x-1.22.0-cp39-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:a9a9a4b213b980d6b05231ea5b835c03d40e304d99ed05d18ac5e7a801de3c81", size = 10061900, upload-time = "2026-10-20T12:01:23.384Z" },
+    { url = "https://files.pythonhosted.org/packages/e8/3e/53b5ba3fd391e2977204d00a95f5696f32815be6495fb64283f5f0d741c4/yara_x-1.22.0-cp39-abi3-win_amd64.whl", hash = "sha256:a0e889ad5377634d1ce759c8823fe1784519733de44da683da02eb0a8771b1a9", size = 8764078, upload-time = "2026-10-20T12:01:25.697Z" },
+    { url = "https://files.pythonhosted.org/packages/b2/5c/164081becb6210f68fed75da9c5777afbb34b0252ae2bfdfa5a6ee55fd6f/yara_x-1.22.0-pp311-pypy311_pp80-macosx_14_0_arm64.whl", hash = "sha256:d2b6ec0dee512c1b035b8b9ddd6b0fe5c78c9ec22e2ee237926edce1782d5d56", size = 8557319, upload-time = "2026-10-20T12:01:28.171Z" },
+    { url = "https://files.pythonhosted.org/packages/a8/5c/495d56a680de7618b8426b3c1732a41695febebb27d40be97823027a4cd7/yara_x-1.22.0-pp311-pypy311_pp80-macosx_14_0_x86_64.whl", hash = "sha256:89057972c4fec99e42761d264a74d84caaebe0dab99ec49dfe86bfc89a35afd3", size = 9336126, upload-time = "2026-10-20T12:01:30.429Z" },
+    { url = "https://files.pythonhosted.org/packages/d1/69/f18603efe4d75fa728182100db46a80feb507708893389819b83e1a26f6b/yara_x-1.22.0-pp311-pypy311_pp80-manylinux_2_28_aarch64.whl", hash = "sha256:f34301eaedfa467ab87da8d121916a666caa1c8f2a1d6fa71e1e4f1cc58d4733", size = 9942701, upload-time = "2026-10-20T12:01:32.314Z" },
+    { url = "https://files.pythonhosted.org/packages/26/d4/64132100947fc2d0fd1dbb631e08118667eab88a21017aac3f18bd92ca7f/yara_x-1.22.0-pp311-pypy311_pp80-manylinux_2_28_x86_64.whl", hash = "sha256:27ca2eba9b5922b6b0abf372b8ed0d06621b7df6c738b80ba505e113c6393350", size = 10056510, upload-time = "2026-10-20T12:01:34.488Z" },
+    { url = "https://files.pythonhosted.org/packages/26/6a/8382111661394ace7692bac28ddb1f429f5fcebfc8789d02fa2d966091f3/yara_x-1.22.0-pp311-pypy311_pp80-win_amd64.whl", hash = "sha256:96fb99c4581eaf452bc0d38294b443946b833798e2fa126053d6cfd287868627", size = 8452638, upload-time = "2026-10-20T12:01:37.059Z" },
 ]
 
 [[package]]

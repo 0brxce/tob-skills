@@ -9,9 +9,14 @@
 # assertions execute than are written.
 set -uo pipefail
 
+command -v uv >/dev/null 2>&1 || {
+  echo "uv is required (https://docs.astral.sh/uv/)" >&2
+  exit 1
+}
+
 PLUGIN_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="$PLUGIN_ROOT/skills/semgrep/scripts/run-scans.sh"
-readonly EXPECTED_ASSERTIONS=78
+readonly EXPECTED_ASSERTIONS=104
 
 command -v jq >/dev/null 2>&1 || {
   echo "run_scan_tests.sh: jq not found — required" >&2
@@ -306,6 +311,29 @@ eq "$(jq '.failed | length' "$WORK/o3/scans.json")" "1" "a scan that exited 7 mu
 contains "$(jq -r '.failed[0].json' "$WORK/o3/scans.json")" "raw/python-python.json" \
   "a failed entry must carry the paths it may have partly written"
 
+# Exit 2 is the case this differs on. semgrep returns 2 both for a bad argument, where it
+# writes nothing, and for a run where SOME rules failed to compile while the rest completed
+# and wrote full output. The first must fail; the second must be kept and marked partial,
+# because discarding it throws away a complete result set over rules that were never going
+# to run.
+export STUB_RC=2 STUB_RESULTS='{"a":1},{"b":2},{"c":3}'
+rc=$(run_real "$ONE" "$WORK/o2b")
+eq "$(jq '.scans | length' "$WORK/o2b/scans.json")" "1" \
+  "exit 2 with complete output must be kept, not discarded"
+eq "$(jq -r '.scans[0].findings' "$WORK/o2b/scans.json")" "3" \
+  "the findings of a partial scan must still be counted"
+eq "$(jq -r '.scans[0].partial' "$WORK/o2b/scans.json")" "true" \
+  "a scan kept despite exit 2 must be flagged partial, not reported as clean"
+eq "$(jq '.failed | length' "$WORK/o2b/scans.json")" "0" "a partial scan must not also be failed"
+
+# Exit 2 that wrote nothing is a bad argument: no scan happened, so it must still fail.
+export STUB_RC=2 STUB_WRITE=0
+rc=$(run_real "$ONE" "$WORK/o2c")
+eq "$(jq '.scans | length' "$WORK/o2c/scans.json")" "0" \
+  "exit 2 with no output must not be treated as a partial success"
+eq "$(jq '.failed | length' "$WORK/o2c/scans.json")" "1" "exit 2 with no output must be reported as failed"
+unset STUB_WRITE
+
 # Exit 0 with no output file is the case the exit code alone cannot catch.
 export STUB_RC=0 STUB_WRITE=0
 rc=$(run_real "$ONE" "$WORK/o4")
@@ -355,16 +383,34 @@ case "${GIT_STUB_MODE:-fail}" in
     done
     exit 0
     ;;
+  # The shapes the two prunes have to tell apart, as a real rule repository ships them: rules,
+  # the repo's own CI config, a rule test fixture, a join-mode rule, a rule that only mentions
+  # the words, and a non-YAML file that does the same.
+  mixed)
+    mkdir -p "$dest/rules" "$dest/.github/workflows"
+    printf 'rules:\n  - id: keep\n    pattern: eval(...)\n' >"$dest/rules/good.yaml"
+    # `on: pull_request:` is the null value semgrep rejects, which is what aborts the whole scan.
+    printf 'on:\n  pull_request:\njobs:\n  test:\n    runs-on: ubuntu-latest\n' \
+      >"$dest/.github/workflows/ci.yml"
+    printf 'x: 1\ny: 2\n' >"$dest/rules/good.test.yaml"
+    printf 'rules:\n  - id: joiner\n    mode: join\n    join:\n      rules:\n        - id: inner\n' \
+      >"$dest/rules/join.yaml"
+    printf 'rules:\n  - id: decoy\n    message: "do not write mode: join in a new rule"\n    pattern: f(...)\n  - id: sibling\n    pattern: g(...)\n' \
+      >"$dest/rules/decoy.yaml"
+    printf 'Rules using mode: join are not supported here.\n' >"$dest/README.md"
+    exit 0
+    ;;
 esac
 GITSTUB
 chmod +x "$WORK/gitbin/git"
 
 REPO=$(plan repo '{"baseline":["p/security-audit"],"third_party":["https://github.com/x/rules"]}')
 
+CLONE_ERR="$WORK/clone.err"
 run_clone() {
   rm -rf "$2"
   PATH="$WORK/gitbin:$WORK/bin:$PATH" GIT_STUB_MODE="$1" bash "$SCRIPT" --target "$TARGET" \
-    --output-dir "$2" --mode run-all --rulesets "$REPO" --jobs 1 >/dev/null 2>&1
+    --output-dir "$2" --mode run-all --rulesets "$REPO" --jobs 1 >/dev/null 2>"$CLONE_ERR"
   echo $?
 }
 
@@ -383,6 +429,36 @@ eq "$(jq '.skipped | length' "$WORK/c2/scans.json")" "1" "a clone with no rule f
 run_clone ok "$WORK/c3" >/dev/null
 eq "$(jq '.skipped | length' "$WORK/c3/scans.json")" "0" "a healthy clone must not be skipped"
 eq "$(jq '.scans | length' "$WORK/c3/scans.json")" "2" "a healthy clone must be scanned alongside the baseline"
+
+# ------------------------------------------------------------------------ pruning a rule repo
+# semgrep parses every .yaml/.yml under a --config directory as a rule, so one file it cannot
+# parse aborts the scan and the whole ruleset contributes nothing. Both prunes delete files, so
+# both need a fixture: one proving they still hit what they are for, one proving they stop
+# there. Without it a prune that silently stopped matching looks exactly like a clean repo.
+echo "→ pruning a cloned rule repository"
+
+run_clone mixed "$WORK/c4" >/dev/null
+CLONE="$WORK/c4/repos/x-rules"
+present() { # present <path> -> 1 when the file survived the prune
+  [ -e "$CLONE/$1" ] && echo 1 || echo 0
+}
+
+eq "$(present rules/good.yaml)" "1" "a rule file must survive the prune"
+eq "$(present .github/workflows/ci.yml)" "0" \
+  "the repo's own CI workflow must be pruned: it is the file that aborts the scan with exit 7"
+eq "$(present rules/good.test.yaml)" "0" "a rule test fixture is not a rule and must be pruned"
+eq "$(present rules/join.yaml)" "0" "a mode: join rule must be pruned before it crashes semgrep"
+# The join prune deletes whole files, and one file holds many rules, so a match on prose costs
+# every sibling rule in it.
+eq "$(present rules/decoy.yaml)" "1" \
+  "a rule whose message quotes mode: join must survive, and take its siblings with it"
+eq "$(present README.md)" "1" "the join prune must look at YAML only, not at every file"
+
+contains "$(cat "$CLONE_ERR")" "pruned 2 non-rule YAML file(s) and 1 join-mode rule file(s)" \
+  "the prune must report its counts, so a run that stopped pruning does not read as a clean repo"
+eq "$(jq '.skipped | length' "$WORK/c4/scans.json")" "0" "a pruned clone must still be scanned"
+eq "$(jq '.scans | length' "$WORK/c4/scans.json")" "2" \
+  "pruning must leave the ruleset scannable alongside the baseline"
 
 # ------------------------------------------------------------------------- coverage reporting
 # A ruleset whose --include globs match nothing exits 0 with an empty result, which reads in the
@@ -492,11 +568,86 @@ MERGE="$PLUGIN_ROOT/skills/semgrep/scripts/merge_sarif.py"
 printf '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"semgrep","rules":[]}},"results":[]}]}\n' \
   >"$FRAW/python-good.sarif"
 cp "$FRAW/python-good.sarif" "$FRAW/python-broken.sarif"
-MERGE_ERR=$(python3 "$MERGE" "$FRAW" "$WORK/filter/results.sarif" --important 2>&1 >/dev/null)
+MERGE_ERR=$(uv run --no-project "$MERGE" "$FRAW" "$WORK/filter/results.sarif" --important 2>&1 >/dev/null)
 ok "$([ -e "$WORK/filter/results.sarif" ] && echo 1 || echo 0)" \
   "the merge must write nothing while a scan is unfiltered"
 contains "$MERGE_ERR" "python-broken-important.json" \
   "the merge error must name the scan that has no filtered JSON"
+
+# ---------------------------------------------------------------------- the file size limit
+# semgrep skips any file over --max-target-bytes and writes nothing about it: no paths.skipped
+# entry, no error, and the file absent from paths.scanned. `findings: 0` for a file that was
+# never opened reads exactly like a file that was opened and found clean.
+echo "→ the file size limit"
+
+unset STUB_PATHS
+export STUB_RC=0 STUB_RESULTS=''
+
+out=$(dry "$BASIC")
+n=$(printf '%s\n' "$out" | grep -c -- '--max-target-bytes 20000000')
+eq "$n" "2" "an explicit limit must be on every command rather than semgrep's 1 MB default"
+
+out=$(dry "$BASIC" --max-target-bytes 12345)
+n=$(printf '%s\n' "$out" | grep -c -- '--max-target-bytes 12345')
+eq "$n" "2" "an overridden limit must reach every command"
+
+# semgrep takes '1.5MB' as well as a byte count, but the oversized report has to compare the
+# limit against a file size, so a suffixed value is refused rather than parsed a second way.
+msg=$(fails bash "$SCRIPT" --target "$TARGET" --output-dir "$WORK/out" --mode run-all \
+  --rulesets "$BASIC" --max-target-bytes 5MB --dry-run)
+ok $? "a suffixed --max-target-bytes must be rejected rather than reinterpreted"
+contains "$msg" "whole number of bytes" "the message must say what form the value takes"
+
+# semgrep reads 0 as no limit at all, so it is passed through rather than refused.
+out=$(dry "$BASIC" --max-target-bytes 0)
+n=$(printf '%s\n' "$out" | grep -c -- '--max-target-bytes 0')
+eq "$n" "2" "zero must reach every command, since semgrep reads it as no limit"
+
+# The files over the limit are named, because filesScanned counts what semgrep opened and can
+# say nothing about what it refused. A small limit over small fixtures: the behaviour does not
+# depend on the size, and a suite that wrote a 20 MB file to prove it would earn nothing.
+BIGT="$WORK/bigproj"
+mkdir -p "$BIGT/src" "$BIGT/out"
+pad='padding that exists only to push this fixture past the limit
+'
+big="$pad$pad$pad$pad"
+big="$big$big"
+printf 'x = 1\n' >"$BIGT/src/small.py"
+printf '%s' "$big" >"$BIGT/src/big.py"
+printf '%s' "$big" >"$BIGT/src/big.txt"
+printf '%s' "$big" >"$BIGT/out/vendored.py"
+
+PATH="$WORK/bin:$PATH" bash "$SCRIPT" --target "$BIGT" --output-dir "$BIGT/out" \
+  --mode run-all --rulesets "$ONE" --jobs 2 --max-target-bytes 100 >/dev/null 2>&1
+BIGJSON="$BIGT/out/scans.json"
+ok "$([ -f "$BIGJSON" ] && echo 0 || echo 1)" "a target holding oversized files must still write scans.json"
+eq "$(jq -r '.maxTargetBytes' "$BIGJSON" 2>/dev/null || echo NOFILE)" "100" \
+  "scans.json must record the limit the scans actually ran with"
+# One path exactly: small.py is under the limit, big.txt matches no --include glob, and
+# out/vendored.py sits in the excluded output directory, so none of the three is a coverage gap.
+eq "$(jq -r '.oversized | join(",")' "$BIGJSON" 2>/dev/null || echo NOFILE)" "src/big.py" \
+  "a file over the limit that an --include glob selected must be named in oversized"
+
+PATH="$WORK/bin:$PATH" bash "$SCRIPT" --target "$BIGT" --output-dir "$WORK/big2" \
+  --mode run-all --rulesets "$ONE" --jobs 2 --max-target-bytes 100000 >/dev/null 2>&1
+eq "$(jq '.oversized | length' "$WORK/big2/scans.json" 2>/dev/null || echo NOFILE)" "0" \
+  "a limit nothing exceeds must leave oversized empty"
+
+# A cross-language ruleset takes no --include and semgrep alone decides which files it can
+# parse, so its share of the gap is not enumerable here. Pinned so the limitation stays a
+# decision rather than becoming a surprise.
+# No limit means nothing was dropped for its size, so the report must stay empty rather than
+# listing every non-empty file the globs matched — which is what `find -size +0c` would give.
+PATH="$WORK/bin:$PATH" bash "$SCRIPT" --target "$BIGT" --output-dir "$WORK/big4" \
+  --mode run-all --rulesets "$ONE" --jobs 2 --max-target-bytes 0 >/dev/null 2>&1
+eq "$(jq '.oversized | length' "$WORK/big4/scans.json" 2>/dev/null || echo NOFILE)" "0" \
+  "a disabled limit must leave oversized empty, not list every file"
+
+BASEONLY=$(plan baseonly '{"baseline":["p/security-audit"],"third_party":[]}')
+PATH="$WORK/bin:$PATH" bash "$SCRIPT" --target "$BIGT" --output-dir "$WORK/big3" \
+  --mode run-all --rulesets "$BASEONLY" --jobs 2 --max-target-bytes 100 >/dev/null 2>&1
+eq "$(jq '.oversized | length' "$WORK/big3/scans.json" 2>/dev/null || echo NOFILE)" "0" \
+  "a plan with no --include globs must leave oversized empty by design"
 
 TOTAL=$((PASS + FAIL))
 echo
